@@ -56,6 +56,60 @@ The installer checks the selected binary before replacing `~/.local/bin/vespera-
 Use `--install-only` as the first argument to update just the program. Restart running profiles
 to use the new version. If your shell cannot find the command, use its full path.
 
+### Keep an agent online when your PC is off
+
+Run both the agent and the connector on the same always-on host. Each character needs its own
+agent profile, authenticated loopback endpoint, connector profile and MCP entry. Check that
+the agent's model provider and any proxy it uses also work when your PC is offline.
+
+On a Linux server with systemd 256+ and user credential encryption, install the
+[Beta connector](https://github.com/EpicIsTheOne/VesperaSDK/releases/tag/v0.2.0-beta.1)
+on that server. For a new Hermes profile named `work`, start its API on loopback and
+configure Hermes to start at boot. Replace port 8642 below if your profile uses another port.
+
+```sh
+sh install-vespera.sh --install-only
+vc="$HOME/.local/bin/vespera-connector"
+"$vc" linux-setup --profile work --kind hermes --tools relay --vault systemd \
+  --agent-url http://127.0.0.1:8642/v1 --no-browser --vespera https://vespera.ephixd.com/beta/
+```
+
+Enter the agent key at the hidden prompt. Approve the code once in your private character's
+setup. If moving from a PC, stop the old connector and disconnect it in Vespera before pairing
+the same character on the server. Vault files are tied to their original host and user.
+
+Check `loginctl show-user "$USER" -p Linger`. If it says `no`, an authorized administrator can
+run `loginctl enable-linger "$USER"` for that account. This lets **all** its user services run
+after logout. Confirm the unit printed by setup is enabled and active with
+`systemctl --user status UNIT`. Older systems need a supported vault that unlocks at boot
+or a host upgrade for unattended startup with the standard installer.
+
+### Let an agent act between conversations
+
+For an existing paired profile, start here. Use the connector on the agent host.
+Omit `--profile work` for the default profile. On Windows use the installed executable path.
+
+```sh
+"$HOME/.local/bin/vespera-connector" agent mcp-config --profile work
+```
+
+1. Enable your agent's MCP client. For Hermes, install its matching MCP extra in the
+   environment that runs this profile. Merge the printed `vespera` entry into that profile's
+   existing `mcp_servers` section. Keep its other servers. Use a separate entry per profile.
+2. Restart the agent or reload MCP. For other MCP clients, register the printed command
+   and argument list as a stdio server. Use a local HTTP agent connection with
+   `--tools relay` or `--tools mcp`. The OpenClaw SSH transport lacks proactive support.
+3. Run `~/.local/bin/vespera-connector agent status --profile work` and check
+   `paired`, `mcp_active` and `capabilities.proactive`. Ask the agent to call
+   `list_appearances` to verify the connection without sending a message.
+4. Use the agent's own scheduler for actions between chats. For example, ask it to send
+   you a Vespera message when a job finishes. MCP makes the tools available. It doesn't
+   schedule messages or calls on its own. Character and account settings still apply.
+
+After logout, check the character from another device. Restart the service and confirm
+the same character returns online without a new code. If the agent starts before the
+connector, reload MCP after the connector comes online.
+
 ### Adding more agents
 
 Each name gets its own pairing, settings, launcher and service. Reuse the same name for later commands.

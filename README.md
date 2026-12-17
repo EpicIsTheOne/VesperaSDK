@@ -19,6 +19,8 @@ sh install-vespera.sh --vespera https://vespera.ephixd.com/beta/
 .\vespera-connector.exe agent --vespera https://vespera.ephixd.com/beta/
 ```
 
+For an always-on server, follow [Linux boot setup](docs/byoa-agents.md#keep-an-agent-online-when-your-pc-is-off) and [proactive MCP actions](docs/byoa-agents.md#let-an-agent-act-between-conversations).
+
 BYOA requires the Beta site. The default site remains Stable for existing CLIProxy users.
 
 The connector connects an **existing CLIProxy installation** to your Vespera account.
