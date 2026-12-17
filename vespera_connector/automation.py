@@ -70,6 +70,8 @@ def run(args):
         if any(value is not None and value != settings.get(field) for field, value in (
                 ('kind', args.kind), ('url', args.agent_url and args.agent_url.rstrip('/')), ('model', args.model))) and settings:
             return problem('profile_in_use', 'Use another --profile for a different agent.')
+        if status['paired'] and getattr(args, 'proactive', None) is not None:
+            status = control(store, 'agent/configure', {'proactive': args.proactive})
         if not pending and not status['paired']:
             kind = args.kind or settings.get('kind')
             if not kind and args.agent_url:
@@ -80,6 +82,8 @@ def run(args):
                     return problem('choose_agent', 'Run agent discover --json and specify --kind.', candidates=ready)
                 kind = ready[0]
             values = {k: getattr(args, k) for k in ('name', 'tools', 'model', 'sessions', 'vision') if getattr(args, k) is not None}
+            if getattr(args, 'proactive', None) is not None:
+                values['proactive'] = args.proactive
             values.update(kind=kind, url=args.agent_url or settings.get('url') or KINDS[kind]['url'])
             if values['url'].startswith('ssh://') and not values.get('model') and not settings.get('model'):
                 from .gateway import agents
@@ -95,6 +99,8 @@ def run(args):
             settings = status['settings']
     result = {key: status[key] for key in ('paired', 'state', 'character_id', 'capabilities')}
     result.update(ok=True, profile=args.profile, kind=settings.get('kind'), autostart=host['autostart_enabled'])
+    if status.get('mcp_setup'):
+        result['mcp_setup'] = status['mcp_setup']
     if not settings:
         return problem('not_configured', 'Run agent --json with --kind and a profile.')
     if action == 'doctor' and args.fix and host['autostart_available']:

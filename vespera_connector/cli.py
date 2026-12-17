@@ -18,11 +18,13 @@ def command():
     return [sys.executable] if getattr(sys, 'frozen', False) else [sys.executable, '-m', 'vespera_connector']
 
 
-def control(store, path, body=None, timeout=25):
+def control(store, path, body=None, timeout=25, binding=None):
     value = json.loads((store.directory / 'runtime.json').read_text('utf-8'))
     with httpx.Client(timeout=timeout, trust_env=False, follow_redirects=False) as client:
         url = f"http://127.0.0.1:{int(value['port'])}/api/{path}"
         auth = {'Authorization': 'Bearer ' + value['token']}
+        if binding is not None:
+            auth['X-Vespera-MCP-Binding'] = binding
         response = client.get(url, headers=auth) if body is None else client.post(url, headers=auth, json=body)
         response.raise_for_status()
         return response.json()
@@ -87,10 +89,12 @@ def mcp_command(directory=None):
 
 def mcp_instructions(kind, directory=None):
     args = mcp_command(directory)
+    if kind == 'openclaw':
+        return json.dumps({'mcp': {'servers': {'vespera': {'command': args[0], 'args': args[1:]}}}}, indent=2)
     if kind == 'hermes':
-        return ('Add this yourself to the mcp_servers section of your Hermes config.yaml, then restart `hermes gateway`:\n'
+        return ('For manual setup add this to the mcp_servers section of your Hermes config.yaml, then restart `hermes gateway`:\n'
                 '  mcp_servers:\n    vespera:\n      command: ' + json.dumps(args[0]) + '\n      args: ' + json.dumps(args[1:]))
-    return ('Register this stdio MCP server in your agent yourself (the connector never edits agent settings):\n'
+    return ('For manual setup, register this stdio MCP server in your agent:\n'
             '  command: ' + json.dumps(args[0]) + '\n  args: ' + json.dumps(args[1:]))
 
 
@@ -108,7 +112,7 @@ def agent_setup(store, args, custom_directory):
     status = control(store, 'agent/status')
     current = status.get('settings') or {}
     if status['paired'] and not any([args.kind, args.agent_url, args.model, args.tools, args.key_env, args.name,
-                                     args.vision is not None, args.sessions is not None]):
+                                     args.vision is not None, args.sessions is not None, args.proactive is not None]):
         print('Already connected to character ' + status['character_id'] + '. Use a different --profile to add another agent.')
         return
     found = control(store, 'agent/discover', {})['agents']
@@ -145,6 +149,8 @@ def agent_setup(store, args, custom_directory):
     for key in ('name', 'tools'):
         if getattr(args, key) is not None:
             values[key] = getattr(args, key)
+    if args.proactive is not None:
+        values['proactive'] = args.proactive
     if args.sessions is not None:
         values['sessions'] = args.sessions
     if args.vision is not None:
@@ -163,6 +169,8 @@ def agent_setup(store, args, custom_directory):
     if status['paired']:
         print(f"Settings updated. This agent embodies Vespera character {status['character_id']}.")
         return
+    if status['settings'].get('proactive', True) and status['settings']['tools'] != 'off' and not ssh:
+        print('After approval, Vespera will add MCP to a matching local Hermes or OpenClaw profile. Use --no-proactive to opt out.')
     pairing = control(store, 'agent/pair', {})
     minutes = max(1, int((pairing['expires_at'] - time.time()) // 60))
     site = control(store, 'status')['vespera_url']
@@ -182,9 +190,8 @@ def agent_setup(store, args, custom_directory):
             raise ValueError(state.get('error') or 'Pairing ended. Start again.')
     caps = state['capabilities']
     print(f"Connected to character {state['character_id']}. Capabilities: " + ', '.join(k for k, v in caps.items() if v))
-    if state['settings']['tools'] == 'mcp':
-        print('\nCharacter tools reach this agent through local MCP. ' + mcp_instructions(kind, custom_directory))
-        print('Vespera shows tools as available once the agent connects to that MCP server.')
+    if state.get('mcp_setup'):
+        print(state['mcp_setup'])
     suffix = ' --profile ' + args.profile if args.profile else ''
     print('The connector reconnects automatically. Check with: vespera-connector agent status' + suffix)
 
@@ -238,6 +245,9 @@ def main():
     agent.add_argument('--model', help='Model or agent target sent to the agent, for example openclaw/default')
     agent.add_argument('--name', help='Agent name shown in Vespera')
     agent.add_argument('--tools', choices=['openai', 'mcp', 'relay', 'off'], help='How character tools reach the agent')
+    agent.add_argument('--proactive', action=argparse.BooleanOptionalAction, default=None,
+                       help='Register proactive MCP on a matching local profile after pairing (default on)')
+    agent.add_argument('--mcp-binding', help=argparse.SUPPRESS)
     agent.add_argument('--sessions', action=argparse.BooleanOptionalAction, default=None, help='Let the agent keep each conversation itself')
     agent.add_argument('--vision', action=argparse.BooleanOptionalAction, default=None, help='The agent accepts image inputs')
     agent.add_argument('--key-env', help='Read the agent API key from this environment variable (for headless setup)')
@@ -268,7 +278,7 @@ def main():
         from .config import MemoryVault as Memory
         from .mcp import serve as serve_mcp
         mcp_store = Store(args.config_dir, vault=Memory())
-        serve_mcp(lambda path, body=None: control(mcp_store, path, body, timeout=150))
+        serve_mcp(lambda path, body=None: control(mcp_store, path, body, timeout=150, binding=args.mcp_binding))
         return
     try:
         store = Store(args.config_dir, vault=MemoryVault()) if args.session else Store(args.config_dir)

@@ -161,6 +161,10 @@ def serve(store):
                 self.send(403, {'error': 'Invalid local origin.'}); return False
             if not hmac.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + token):
                 self.send(401, {'error': 'Open settings through vespera-connector ui.'}); return False
+            if self.path in ('/api/agent/mcp', '/api/agent/tools', '/api/agent/tool'):
+                if not agent.mcp_allowed(self.headers.get('X-Vespera-MCP-Binding')):
+                    self.send(403, {'error': 'MCP is disabled or this character binding changed.'})
+                    return False
             return True
 
         def do_GET(self):
@@ -182,8 +186,10 @@ def serve(store):
                     try:
                         if not agent.paired():
                             raise ValueError('This agent is not paired with a Vespera character.')
-                        agent.mcp_seen = time.time()
-                        self.send(200, {'tools': to_mcp_tools(agent.list_tools())})
+                        tools = to_mcp_tools(agent.list_tools())
+                        if tools:
+                            agent.mcp_seen = time.time()
+                        self.send(200, {'tools': tools})
                     except ValueError as exc:
                         self.send(400, {'error': str(exc)})
                     except Exception:
@@ -228,7 +234,8 @@ def serve(store):
                 elif self.path == '/api/agent/disconnect':
                     agent.disconnect(); value = {'ok': True}
                 elif self.path == '/api/agent/mcp':
-                    agent.mcp_seen = time.time(); value = {'ok': True}
+                    agent.mcp_seen = time.time()
+                    value = {'ok': True}
                 elif self.path == '/api/agent/tool':
                     if not agent.paired():
                         raise ValueError('This agent is not paired with a Vespera character.')

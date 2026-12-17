@@ -26,8 +26,11 @@ remote shell, inbound internet listener, or subscription account administration 
 
 Bring your own agent: the connector relays a paired character's requests to your loopback agent or a verified SSH host and returns its reply,
 activity and tool calls back to Vespera. The agent key is sent only to the loopback agent. The agent token only
-answers for that one character and runs that character's tools; unlinking it in Vespera revokes it. The connector never
-reads or edits the agent's configuration or permissions. The stdio MCP bridge holds no credentials and reaches only the
+answers for that one character and runs that character's tools; unlinking it in Vespera revokes it. After approval, the connector can read local Hermes and OpenClaw profiles to match
+the API key and port and add a Vespera MCP entry. Profile data stays on this machine.
+Automatic entries include a binding identifier to reject stale commands after re-pairing.
+Use `--no-proactive` to disable MCP access and automatic registration. Provider settings
+and permissions remain unchanged. The stdio MCP bridge holds no credentials and reaches only the
 running connector's authenticated loopback API.
 
 Only use trusted SSH aliases. The OpenClaw gateway receives chat text, selected character context and the advertised tool schemas over SSH. SSH host key checking is mandatory and SSH agent forwarding is disabled. The remote CLI can expose its command arguments to processes on the remote host. Connector tool tickets prevent stale or quoted requests from being treated as current calls. Like native function calls, an agent can still act on misleading input. Only pair agents you trust with the character's tools.

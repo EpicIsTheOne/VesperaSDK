@@ -2,7 +2,7 @@
 
 The agent launches `vespera-connector mcp`. This process holds no Vespera credential: it forwards each call to the
 running connector over its authenticated loopback control API. Adding it to an agent is the owner's choice;
-the connector never edits agent configuration.
+registration can be automatic after owner approval.
 """
 import json
 import sys
@@ -18,6 +18,7 @@ def serve(control, stdin=None, stdout=None):
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
     lock = threading.Lock()
     stop = threading.Event()
+    discovered = threading.Event()
 
     def write(value):
         with lock:
@@ -26,6 +27,8 @@ def serve(control, stdin=None, stdout=None):
 
     def heartbeat():
         while not stop.wait(60):
+            if not discovered.is_set():
+                continue
             try:
                 control('agent/mcp', {})
             except Exception:
@@ -36,10 +39,6 @@ def serve(control, stdin=None, stdout=None):
     def handle(message):
         method, params = message.get('method'), message.get('params') or {}
         if method == 'initialize':
-            try:
-                control('agent/mcp', {})
-            except Exception:
-                pass
             version = params.get('protocolVersion') if isinstance(params.get('protocolVersion'), str) else PROTOCOL
             return {'protocolVersion': version, 'capabilities': {'tools': {'listChanged': False}},
                     'serverInfo': {'name': 'vespera', 'version': __version__},
@@ -47,7 +46,10 @@ def serve(control, stdin=None, stdout=None):
         if method == 'ping':
             return {}
         if method == 'tools/list':
-            return {'tools': control('agent/tools')['tools']}
+            tools = control('agent/tools')['tools']
+            if tools:
+                discovered.set()
+            return {'tools': tools}
         if method == 'tools/call':
             name, arguments = params.get('name'), params.get('arguments') or {}
             if not isinstance(name, str) or not isinstance(arguments, dict):

@@ -92,7 +92,7 @@ vespera-connector agent
 
 It finds local agents, stores the agent's own key locally, checks the endpoint without generating, and prints an
 8-character code to enter on your character in Vespera. Headless: `vespera-connector agent --kind hermes --key-env HERMES_KEY --yes`.
-For OpenClaw gateways with HTTP disabled, enter `ssh://my-gateway` using your own trusted alias and choose **Find agents over SSH**. Hermes supports in-chat tools without an MCP setup. The connector never changes the agent's own settings or permissions. See [bring your own agent](docs/byoa-agents.md).
+For OpenClaw gateways with HTTP disabled, enter `ssh://my-gateway` using your own trusted alias and choose **Find agents over SSH**. Hermes supports in-chat tools without an MCP setup. New builds register proactive MCP after approval on matching local Hermes and single-agent OpenClaw profiles. Use `--no-proactive` to opt out. Provider settings and permissions stay unchanged. See [bring your own agent](docs/byoa-agents.md).
 
 ## Headless Linux and credential storage
 

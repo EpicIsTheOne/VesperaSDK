@@ -49,6 +49,61 @@ class PackagedTests(unittest.TestCase):
                     process.wait(timeout=10)
                 process.stdout.close();process.stderr.close()
 
+
+    def test_packaged_auto_mcp(self):
+        from test_byoa_connector import FakeVespera, wait_for
+        from vespera_connector.proactive import parse
+        binary = str(Path(os.environ['VESPERA_CONNECTOR_TEST_BINARY']).resolve())
+        site = FakeVespera()
+        self.addCleanup(site.close)
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            if sys.platform != 'win32':
+                from vespera_connector.linux import SystemdVault
+                try:
+                    SystemdVault(home).probe()
+                except ValueError:
+                    self.skipTest('Systemd user credential encryption unavailable')
+                (home/'config.json').write_text('{"vault":"systemd"}')
+            (home/'.env').write_text('API_SERVER_KEY=fixture-local')
+            config = home/'config.yaml'
+            config.write_text('model: demo\n')
+            env = dict(os.environ, HERMES_HOME=directory)
+            process = subprocess.Popen([binary, 'run', '--config-dir', directory], env=env, stdin=subprocess.DEVNULL)
+            try:
+                path = home/'runtime.json'
+                self.assertTrue(wait_for(path.exists, 25))
+                runtime = json.loads(path.read_text())
+                with httpx.Client(base_url=f"http://127.0.0.1:{runtime['port']}/api/",
+                                  headers={'Authorization': 'Bearer '+runtime['token']}, trust_env=False, timeout=10) as c:
+                    c.post('configure', json={'vespera_url': site.url}).raise_for_status()
+                    c.post('agent/configure', json={'kind': 'hermes', 'api_key': 'fixture-local'}).raise_for_status()
+                    c.post('agent/pair', json={}).raise_for_status()
+                    self.assertNotIn('vespera', config.read_text())
+                    site.claimed = True
+                    get = lambda: c.get('agent/status').raise_for_status().json()
+                    self.assertTrue(wait_for(lambda: get()['paired'], 10))
+                    self.assertFalse(get()['capabilities']['proactive'])
+                    spec = parse(config.read_text(), 'hermes')['mcp_servers']['vespera']
+                    self.assertEqual(Path(spec['command']).resolve(), Path(binary))
+                    self.assertEqual(c.get('agent/tools', headers={'X-Vespera-MCP-Binding': 'stale'}).status_code, 403)
+                    request = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
+                    resp = subprocess.run([binary, *spec['args']], input=request, text=True,
+                                          capture_output=True, check=True, timeout=25, env=env)
+                    self.assertTrue(json.loads(resp.stdout)['result']['tools'])
+                    self.assertTrue(get()['capabilities']['proactive'])
+                    c.post('agent/configure', json={'proactive': False}).raise_for_status()
+                    self.assertEqual(c.post('agent/tool', json={'name':'set_expression'}).status_code, 403)
+                    self.assertFalse(site.tool_calls)
+                    c.post('agent/disconnect', json={}).raise_for_status()
+                    c.post('agent/configure', json={'api_key': ''}).raise_for_status()
+                    c.post('shutdown', json={}).raise_for_status()
+                process.wait(12)
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(12)
+
     def test_packaged_session_runtime(self):
         self.check_binary(True)
 

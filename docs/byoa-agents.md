@@ -5,8 +5,8 @@ The connector remembers the site for this profile. Use a separate profile for an
 
 The connector can let an agent you already run on this computer answer as one of your **own private characters**.
 Supported agents are Hermes Agent, OpenClaw and any custom loopback OpenAI-compatible `/v1/chat/completions` endpoint.
-The connector never installs an agent, signs into its providers, or reads or changes the agent's configuration,
-permissions or credentials. If your agent is unavailable, Vespera reports an error; it never answers with another model.
+After approval the connector can register Vespera MCP in a matching local profile.
+Provider credentials, provider settings and permissions stay unchanged. If your agent is unavailable, Vespera reports an error; it never answers with another model.
 
 ## Agent-led setup
 
@@ -86,7 +86,25 @@ or a host upgrade for unattended startup with the standard installer.
 
 ### Let an agent act between conversations
 
-For an existing paired profile, start here. Use the connector on the agent host.
+Proactive MCP is on by default in connectors with the `--no-proactive` option.
+After approval, or on the first successful poll after upgrading, the connector checks for
+one local profile with a matching API key and port. It adds a `vespera` stdio server to
+Hermes `config.yaml` or a single-agent OpenClaw gateway's `openclaw.json`. Other servers
+and provider settings are preserved. Enable the agent's MCP client if it is missing.
+
+The connector reads Hermes `.env` files under `HERMES_HOME` or the standard Hermes homes,
+including named profiles. For OpenClaw it checks standard state directories or
+`OPENCLAW_CONFIG_PATH` / `OPENCLAW_STATE_DIR`. Only plain JSON with a local gateway token
+is supported for automatic OpenClaw setup. Keep profile files private.
+
+Check `agent status --json` for `mcp_setup` and `capabilities.proactive`. Registration
+alone doesn't activate tools. If discovery is pending, reload MCP or restart the agent.
+The connector never restarts the agent. Use `--no-proactive` or clear **Allow proactive MCP
+actions** to block MCP while keeping relay or OpenAI chat tools. `--tools off` blocks both.
+Disconnecting disables access. Remove the Vespera entry in the agent if no longer needed.
+
+For older builds, custom clients, temporary sessions, conflicting entries, or profiles
+that cannot be matched uniquely, use manual setup on the agent host.
 Omit `--profile work` for the default profile. On Windows use the installed executable path.
 
 ```sh
@@ -203,13 +221,13 @@ Use a separate configuration directory per agent. The gateway runs each turn in 
 ## Character tools
 
 All of the character's existing Vespera tools are offered by default, subject to the app's usual constraints.
-They reach your agent in one of two ways:
+The connector supports the following ways to use tools.
 
 * **Connector tools** (`--tools relay`, default for Hermes and OpenClaw SSH) send the available schemas with a fresh ticket for each tool round. The connector accepts only a complete request with that ticket and an offered tool name. Vespera validates arguments and enforces character ownership. This supports actions during chat without requiring agent plugins. MCP remains optional for proactive actions.
 * **OpenAI tool calls** (OpenClaw, custom): each request includes the tools as OpenAI function definitions.
   When the agent answers with `tool_calls`, the connector runs them through Vespera and returns the results in `tool`
   messages, for at most 8 rounds per reply. The agent can only call tools that Vespera offered for that request.
-* **Local MCP** (Hermes, optional for others): add the connector's stdio MCP server to your agent **yourself**.
+* **Local MCP** registers automatically on supported profiles. For manual setup follow the steps above.
   `vespera-connector agent mcp-config` prints the exact entry for this computer. For a packaged Windows
   connector in Hermes `config.yaml` it looks like:
 

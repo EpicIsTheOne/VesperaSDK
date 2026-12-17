@@ -115,7 +115,7 @@ a{color:var(--accent)}
 
     <section class="card" id="agent" style="margin-bottom:16px" aria-labelledby="agent-title">
       <header><h2 id="agent-title" style="flex:1 1 auto">Bring your own agent</h2><span class="pill" id="agent-state" role="status" aria-live="polite" data-tone="">Not set up</span></header>
-      <p class="muted">Your agent answers as one of your own private characters, with that character's Vespera tools. Vespera never changes your agent's settings or permissions, and never answers with another model if your agent is unavailable.</p>
+      <p class="muted">Your agent answers as one of your own private characters, with that character's Vespera tools. Pairing can add Vespera MCP to a matching local profile. Your provider settings and permissions stay unchanged.</p>
       <div class="row"><button type="button" id="agent-discover">Find agents on this computer</button></div>
       <ul class="found" id="agent-found" hidden></ul>
       <form id="agent-form" autocomplete="off">
@@ -137,6 +137,7 @@ a{color:var(--accent)}
         <label>Character tools
           <select id="agent-tools"></select>
           <small id="agent-tools-note"></small></label>
+        <label class="check"><input type="checkbox" id="agent-proactive" checked> Allow proactive MCP actions between chats</label>
         <label class="check"><input type="checkbox" id="agent-sessions"> The agent keeps each conversation itself</label>
         <label class="check"><input type="checkbox" id="agent-vision"> The agent accepts images</label>
         <label>Agent API key <span class="muted">(optional)</span>
@@ -276,6 +277,8 @@ a{color:var(--accent)}
   }
   function toolNote() {
     const mode = $('agent-tools').value
+    if (mode === 'mcp') $('agent-proactive').checked = true
+    $('agent-proactive').disabled = mode === 'off' || mode === 'mcp' || gatewayMode()
     $('agent-tools-note').textContent = mode === 'mcp' ? 'Vespera shows tools as available only after your agent connects to the connector\'s MCP server.'
       : mode === 'relay' ? 'Use character tools during chat without an MCP server. Proactive actions require MCP.'
       : mode === 'openai' ? 'All of the character\'s Vespera tools are offered to the agent, subject to the app\'s usual limits.' : 'The agent only chats.'
@@ -302,8 +305,8 @@ a{color:var(--accent)}
       $('agent-vision').checked = false
       $('agent-sessions').checked = true
       if ($('agent-tools').value !== 'off') $('agent-tools').value = 'relay'
-      toolNote()
     }
+    toolNote()
   }
   function renderAgent(a) {
     if (!a) { $('agent').hidden = true; return }
@@ -316,6 +319,7 @@ a{color:var(--accent)}
       $('agent-model').value = settings.model ?? kindInfo(a, kind).model ?? ''
       $('agent-name').value = settings.name || 'My ' + ($('agent-kind').selectedOptions[0] || {}).textContent
       $('agent-sessions').checked = settings.kind ? !!settings.sessions : kind !== 'custom'
+      $('agent-proactive').checked = settings.proactive !== false
       $('agent-vision').checked = !!settings.vision
       fillTools(a, kind, settings.tools)
       syncGateway()
@@ -341,14 +345,14 @@ a{color:var(--accent)}
       for (const [key, text] of Object.entries(CAPS)) { const li = document.createElement('li'); li.textContent = text; li.dataset.on = String(!!(a.capabilities || {})[key]); caps.append(li) }
       $('agent-activity').hidden = !a.activity; $('agent-activity').textContent = a.activity || ''
     }
-    const mcp = (settings.tools === 'mcp' || (settings.tools === 'relay' && !gatewayMode())) && Array.isArray(a.mcp_command)
+    const mcp = settings.proactive !== false && settings.tools !== 'off' && !gatewayMode() && Array.isArray(a.mcp_command)
     $('agent-mcp').hidden = !mcp
     if (mcp) {
       const [command, ...args] = a.mcp_command
-      $('agent-mcp-text').textContent = a.mcp_active ? 'Your agent is connected to the Vespera MCP server.' : 'For proactive actions, add this MCP server to your agent and restart it. Your agent settings stay under your control.'
+      $('agent-mcp-text').textContent = a.mcp_active ? 'Your agent is connected to the Vespera MCP server.' : (a.mcp_setup || 'After approval, Vespera will try to register MCP automatically.')
       $('agent-mcp-config').textContent = settings.kind === 'hermes'
         ? 'mcp_servers:\n  vespera:\n    command: ' + JSON.stringify(command) + '\n    args: ' + JSON.stringify(args)
-        : JSON.stringify({ mcpServers: { vespera: { command, args } } }, null, 2)
+        : JSON.stringify(settings.kind === 'openclaw' ? { mcp: { servers: { vespera: { command, args } } } } : { mcpServers: { vespera: { command, args } } }, null, 2)
     }
     $('agent-pair').hidden = !!a.paired
     $('agent-pair').textContent = a.pairing ? 'Get a new code' : 'Pair with a character'
@@ -358,7 +362,7 @@ a{color:var(--accent)}
   }
   function agentBody() {
     const body = { kind: $('agent-kind').value, url: $('agent-url').value.trim().replace(/\/+$/, ''), model: $('agent-model').value.trim(), name: $('agent-name').value.trim(),
-      tools: $('agent-tools').value, sessions: $('agent-sessions').checked, vision: $('agent-vision').checked }
+      tools: $('agent-tools').value, proactive: $('agent-proactive').checked, sessions: $('agent-sessions').checked, vision: $('agent-vision').checked }
     const key = $('agent-key').value.trim()
     if (key) body.api_key = key
     return body

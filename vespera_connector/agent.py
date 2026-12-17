@@ -1,7 +1,7 @@
 """Bring your own agent (BYOA v1): a Vespera character is answered by a local Hermes, OpenClaw or custom agent.
 
-The connector talks to a loopback agent or a trusted OpenClaw SSH alias. It never reads or
-changes the agent's own configuration, permissions or credentials, and never sends the agent key to Vespera.
+The connector talks to a loopback agent or a trusted OpenClaw SSH alias. It can register MCP after approval,
+preserves provider settings and permissions, and never sends the agent key to Vespera.
 A generation is never replayed or answered by another model: failures are reported to Vespera as errors.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +16,7 @@ import uuid
 
 import httpx
 
-from . import gateway
+from . import gateway, proactive
 from .config import MemoryVault, validate_local
 
 PREFIX = 'api/byoa'
@@ -73,6 +73,8 @@ def validate_settings(values, current=None):
         raise ValueError('Model name is too long.')
     if base['tools'] not in KINDS[kind]['tool_modes']:
         raise ValueError(f"{KINDS[kind]['label']} supports tools mode: {', '.join(KINDS[kind]['tool_modes'])}.")
+    if base['tools'] == 'mcp' and values.get('proactive', base.get('proactive', True)) is not True:
+        raise ValueError('MCP requires proactive access. Choose in-chat tools or off instead.')
     url = str(base['url']).strip()
     if current.get('url', '').startswith('ssh://') and not url.startswith('ssh://') and 'tools' not in values:
         base['tools'] = KINDS[kind]['tools']
@@ -90,6 +92,7 @@ def validate_settings(values, current=None):
         url = validate_local(url, KINDS[kind]['label'], KINDS[kind]['url'])
     return {'kind': kind, 'name': name, 'url': url, 'model': model, 'tools': base['tools'],
             'sessions': bool(base['sessions']), 'vision': bool(base['vision']),
+            'proactive': values.get('proactive', base.get('proactive', True)) is True,
             **({'character_id': current['character_id']} if current.get('character_id') else {})}
 
 
@@ -392,24 +395,48 @@ class AgentRuntime:
                 if not isinstance(key, str) or len(key) > 4096:
                     raise ValueError('Agent key is invalid.')
                 self.store.set_credential('agent-key', key)
-            if changed:
+            if changed or any(current.get(k) != value.get(k) for k in ('tools', 'model', 'proactive')) or 'api_key' in values:
+                self.store.data.pop('mcp_setup', None)
                 self.mcp_seen = 0
                 self.streaming_ok = False
             self.store.data['agent'] = value
             self.store.save()
+            if self.paired():
+                self.setup_mcp()
             if self.state == 'not_configured':
                 self.state = 'ready'
             return self.status()
 
+    def mcp_allowed(self, expected=None):
+        s = self.settings()
+        return bool(s.get('character_id') and s.get('proactive', True) and s['tools'] != 'off'
+                    and not s['url'].startswith('ssh://')
+                    and (expected is None or expected == proactive.binding(self.store, s)))
+
+    def setup_mcp(self):
+        # Called under the runtime lock, after successful account approval or resume.
+        if 'mcp_setup' in self.store.data or not self.mcp_allowed():
+            return
+        if isinstance(self.store.vault, MemoryVault):
+            self.store.data['mcp_setup'] = 'Session only. No persistent agent configuration was changed.'
+            return
+        try:
+            message = proactive.register(self.store, self.settings(), self.mcp_command())
+        except Exception:
+            # Parser and filesystem errors can include secrets. Pairing must still work.
+            message = proactive.MANUAL
+        self.store.data['mcp_setup'] = message
+        self.store.save()
+
     def mcp_active(self):
-        return time.time() - self.mcp_seen < MCP_FRESH_SECONDS
+        return self.mcp_allowed() and time.time() - self.mcp_seen < MCP_FRESH_SECONDS
 
     def capabilities(self):
         """Report only what this setup can actually do right now."""
         s = self.settings()
         if not s:
             return {k: False for k in ('streaming', 'sessions', 'activity', 'vision', 'proactive', 'cancellation', 'tools')}
-        mcp = s['tools'] in ('mcp', 'relay') and not s['url'].startswith('ssh://') and self.mcp_active()
+        mcp = self.mcp_active()
         if s['kind'] == 'hermes':
             sessions = s['sessions'] and bool(self.store.credential('agent-key'))  # Hermes requires its key for sessions.
         else:
@@ -426,13 +453,14 @@ class AgentRuntime:
                     'character_id': s.get('character_id'), 'state': self.state, 'error': self.error,
                     'activity': self.activity, 'pairing': dict(self.pairing) if self.pairing else None,
                     'capabilities': self.capabilities(), 'active': len(self.turns), 'mcp_active': self.mcp_active(),
+                    'mcp_setup': self.store.data.get('mcp_setup', ''),
                     'mcp_command': self.mcp_command(), 'session_only': isinstance(self.store.vault, MemoryVault),
                     'kinds': {k: {'label': v['label'], 'url': v['url'], 'model': v['model'], 'tools': list(v['tool_modes']), 'enable': v['enable']}
                               for k, v in KINDS.items()}}
 
     def mcp_command(self):
         from .cli import mcp_command
-        return mcp_command(self.store.directory)
+        return mcp_command(self.store.directory.resolve())
 
     def note_activity(self, text):
         with self.lock:
@@ -504,12 +532,15 @@ class AgentRuntime:
                 self.store.save()
                 self.pair_secret = self.pairing = None
                 self.state, self.error = 'online', ''
+                self.setup_mcp()
 
     def disconnect(self):
         """Forget local access. Unlinking the character in Vespera revokes the token server-side."""
         with self.lock:
             for turn in list(self.turns.values()):
                 turn.cancel()
+            self.mcp_seen = 0
+            self.store.data.pop('mcp_setup', None)
             self.store.set_credential('agent-token', '')
             if self.store.data.get('agent'):
                 self.store.data['agent'].pop('character_id', None)
@@ -716,6 +747,7 @@ class AgentRuntime:
                 value = self.vespera('POST', '/poll', json={'capabilities': self.capabilities()}, timeout=httpx.Timeout(25, connect=10))
                 backoff = 1.0
                 with self.lock:
+                    self.setup_mcp()
                     self.state = 'working' if self.turns else 'online'
                     self.error = ''
                     self.updated_at = time.time()
