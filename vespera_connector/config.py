@@ -7,8 +7,20 @@ import secrets
 import sys
 from urllib.parse import urlsplit
 
-import keyring
-from platformdirs import user_config_dir
+try:
+    import keyring
+    import keyring.errors
+except ImportError:  # Tests and session-only hosts can run without an OS vault package.
+    keyring = None
+
+
+def user_config_dir(name, author):
+    try:
+        from platformdirs import user_config_dir as find
+    except ImportError:
+        base = os.environ.get('APPDATA') if sys.platform == 'win32' else os.environ.get('XDG_CONFIG_HOME')
+        return str(Path(base or Path.home() / '.config') / name)
+    return find(name, author)
 
 DEFAULT_SITE = 'https://vespera.ephixd.com/'
 DEFAULT_LOCAL = 'http://127.0.0.1:8317/v1'
@@ -29,7 +41,7 @@ class MemoryVault:
         self.values.pop((service, name), None)
 
 
-def validate_local(value):
+def validate_local(value, label='CLIProxy', example=DEFAULT_LOCAL):
     parsed = urlsplit(value)
     try:
         local = parsed.hostname == 'localhost' or ipaddress.ip_address(parsed.hostname or '').is_loopback
@@ -37,7 +49,7 @@ def validate_local(value):
     except ValueError:
         local = False
     if not local or parsed.scheme not in ('http', 'https') or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path.rstrip('/') != '/v1':
-        raise ValueError('Use a loopback CLIProxy /v1 address, such as http://127.0.0.1:8317/v1.')
+        raise ValueError(f'Use a loopback {label} /v1 address, such as {example}.')
     return value.rstrip('/')
 
 
@@ -64,10 +76,17 @@ def private_write(path, value):
 
 class Store:
     def __init__(self, directory=None, vault=None):
+        if vault is None and keyring is None:
+            raise ValueError('Secure credential storage is unavailable. Install keyring or use --session.')
         self.directory = Path(directory or user_config_dir('VesperaConnector', 'Ephix'))
         self.path = self.directory / 'config.json'
         self.vault = vault or keyring
         self.data = json.loads(self.path.read_text('utf-8')) if self.path.exists() else {}
+        if vault is None and self.data.get('vault') == 'systemd':
+            if not sys.platform.startswith('linux'):
+                raise ValueError('This profile uses Linux systemd credentials.')
+            from .linux import SystemdVault
+            self.vault = SystemdVault(self.directory)
         self.data.setdefault('identity', secrets.token_hex(16))
         self.data.setdefault('vespera_url', DEFAULT_SITE)
         self.data.setdefault('local_url', DEFAULT_LOCAL)
@@ -84,7 +103,7 @@ class Store:
         return self.vault.get_password('VesperaConnector:' + self.data['identity'], name) or ''
 
     def check_vault(self):
-        if self.vault is not keyring:
+        if keyring is None or self.vault is not keyring:
             return
         backend = keyring.get_keyring()
         module = type(backend).__module__
@@ -100,18 +119,23 @@ class Store:
         else:
             try:
                 self.vault.delete_password(service, name)
-            except keyring.errors.PasswordDeleteError:
+            except Exception as exc:
+                if keyring is None or not isinstance(exc, keyring.errors.PasswordDeleteError):
+                    raise
                 pass
 
     def configure(self, values):
         site = validate_site(values.get('vespera_url', self.data['vespera_url']))
         local = validate_local(values.get('local_url', self.data['local_url']))
-        if site != self.data['vespera_url'] and self.data.get('provider_id'):
+        if site != self.data['vespera_url'] and (self.data.get('provider_id') or (self.data.get('agent') or {}).get('character_id')):
             raise ValueError('Disconnect before changing the Vespera site.')
         if 'api_key' in values:
             self.set_credential('proxy-key', values['api_key'])
         self.data.update(vespera_url=site, local_url=local, configured=True)
         self.save()
+
+    def agent(self):
+        return self.data.setdefault('agent', {})
 
     def forget(self):
         self.set_credential('bridge-token', '')

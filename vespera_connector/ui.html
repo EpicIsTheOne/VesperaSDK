@@ -28,6 +28,14 @@ small{color:var(--muted)}
 form{display:grid;gap:14px}
 label{display:grid;gap:6px;font-weight:600}
 label small{font-weight:400}
+select{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--border);border-radius:9px;background:var(--panel2);color:inherit;font:inherit}
+.check{display:flex;gap:10px;align-items:center;font-weight:600}
+.check input{width:20px;min-height:20px;height:20px;accent-color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.chips li{padding:2px 10px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);font-size:.85rem}
+.chips li[data-on=false]{opacity:.55;text-decoration:line-through}
+pre{margin:0;padding:10px 12px;border-radius:9px;border:1px solid var(--border);background:var(--panel2);font:.82rem ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.found{margin:0;padding-left:1.2rem}
 input{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--border);border-radius:9px;background:var(--panel2);color:inherit;font:inherit}
 button,.button{min-height:44px;padding:8px 16px;border:1px solid var(--border);border-radius:9px;background:var(--panel2);color:inherit;font:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 button.primary{background:var(--accent);border-color:transparent;color:var(--on-accent);font-weight:600}
@@ -35,7 +43,7 @@ button.danger{color:var(--bad)}
 button:disabled{opacity:.5;cursor:default}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .row>*{flex:1 1 150px}
-:is(button,input,a,summary):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+:is(button,input,select,a,summary):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 a{color:var(--accent)}
 .code{font:700 2rem ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.2em;text-align:center;padding:12px;border-radius:10px;border:1px solid var(--border);background:var(--panel2);overflow-wrap:anywhere}
 .link{font:.85rem ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;color:var(--muted)}
@@ -55,7 +63,7 @@ a{color:var(--accent)}
     <span class="pill" id="state" role="status" aria-live="polite" data-tone="">Loading…</span>
   </header>
 
-  <p class="muted">Shares your existing CLIProxy with Vespera as a model provider. This page runs only on this computer. Your CLIProxy client key is saved here and is never sent to Vespera.</p>
+  <p class="muted">Shares your existing CLIProxy with Vespera as a model provider, or lets your own Hermes, OpenClaw or custom agent answer as one of your characters. This page runs only on this computer. Local keys are saved here and are never sent to Vespera.</p>
 
   <section class="card" id="locked" hidden>
     <h2>Open this page from the connector</h2>
@@ -105,6 +113,63 @@ a{color:var(--accent)}
       <div class="notice" id="check-result" hidden></div>
     </section>
 
+    <section class="card" id="agent" style="margin-bottom:16px" aria-labelledby="agent-title">
+      <header><h2 id="agent-title" style="flex:1 1 auto">Bring your own agent</h2><span class="pill" id="agent-state" role="status" aria-live="polite" data-tone="">Not set up</span></header>
+      <p class="muted">Your agent answers as one of your own private characters, with that character's Vespera tools. Vespera never changes your agent's settings or permissions, and never answers with another model if your agent is unavailable.</p>
+      <div class="row"><button type="button" id="agent-discover">Find agents on this computer</button></div>
+      <ul class="found" id="agent-found" hidden></ul>
+      <form id="agent-form" autocomplete="off">
+        <label>Agent
+          <select id="agent-kind"><option value="hermes">Hermes Agent</option><option value="openclaw">OpenClaw</option><option value="custom">Custom (OpenAI-compatible)</option></select>
+          <small id="agent-enable"></small></label>
+        <label>Agent address
+          <input id="agent-url" type="url" required spellcheck="false" autocapitalize="off">
+          <small>Use a loopback /v1 address or, for OpenClaw, a trusted SSH alias such as ssh://my-gateway.</small></label>
+        <div id="agent-ssh" hidden>
+          <button type="button" id="agent-targets">Find agents over SSH</button>
+          <label>Gateway agent<select id="agent-target"><option value="">Choose an agent</option></select></label>
+          <small>Uses your SSH key and keeps chat sessions separate. Text replies arrive when complete.</small>
+        </div>
+        <div class="row">
+          <label>Model or target<input id="agent-model" spellcheck="false" autocapitalize="off" maxlength="200" placeholder="Optional"></label>
+          <label>Name shown in Vespera<input id="agent-name" maxlength="80" required></label>
+        </div>
+        <label>Character tools
+          <select id="agent-tools"></select>
+          <small id="agent-tools-note"></small></label>
+        <label class="check"><input type="checkbox" id="agent-sessions"> The agent keeps each conversation itself</label>
+        <label class="check"><input type="checkbox" id="agent-vision"> The agent accepts images</label>
+        <label>Agent API key <span class="muted">(optional)</span>
+          <input id="agent-key" type="password" autocomplete="new-password" spellcheck="false">
+          <small id="agent-key-note">The agent's own key, such as Hermes API_SERVER_KEY or your OpenClaw Gateway token. It stays on this computer.</small></label>
+        <div class="row">
+          <button type="submit" id="agent-save">Save agent</button>
+          <button type="button" id="agent-check">Check agent</button>
+          <button type="button" id="agent-clear-key">Clear saved agent key</button>
+        </div>
+      </form>
+      <div id="agent-pairing" hidden aria-live="polite" style="display:grid;gap:10px">
+        <p>In Vespera, open one of your own private characters, choose <strong>Bring your own agent</strong> and enter:</p>
+        <div class="code" id="agent-code" aria-label="Agent pairing code"></div>
+        <small id="agent-expiry"></small>
+      </div>
+      <div id="agent-live" hidden style="display:grid;gap:10px">
+        <p id="agent-summary"></p>
+        <ul class="chips" id="agent-caps" aria-label="Reported capabilities"></ul>
+        <p class="muted" id="agent-activity" hidden></p>
+      </div>
+      <div id="agent-mcp" hidden style="display:grid;gap:8px">
+        <p class="muted" id="agent-mcp-text"></p>
+        <pre id="agent-mcp-config"></pre>
+        <div class="row"><button type="button" id="agent-copy-mcp">Copy MCP setup</button></div>
+      </div>
+      <div class="notice" id="agent-check-result" hidden></div>
+      <div class="row">
+        <button type="button" class="primary" id="agent-pair">Pair with a character</button>
+        <button type="button" class="danger" id="agent-disconnect">Disconnect agent</button>
+      </div>
+    </section>
+
     <div class="notice" id="message" role="alert" hidden></div>
 
     <section class="card" style="margin-top:16px">
@@ -132,7 +197,10 @@ a{color:var(--accent)}
     if (location.hash) history.replaceState(null, '', location.pathname + location.search)
   } catch {}
 
-  let status = null, polling = null, busy = false, filled = false, localPairing = null
+  let status = null, polling = null, busy = false, filled = false, localPairing = null, agentFilled = false
+  const AGENT_BUTTONS = ['agent-discover', 'agent-targets', 'agent-save', 'agent-check', 'agent-clear-key', 'agent-pair', 'agent-disconnect']
+  const CAPS = { streaming: 'Streaming', sessions: 'Own sessions', activity: 'Activity', tools: 'Character tools', proactive: 'Proactive tools', cancellation: 'Stop replies', vision: 'Images' }
+  const TOOL_LABELS = { relay: 'Connector tools', openai: 'OpenAI tool calls', mcp: 'Local MCP server', off: 'Off' }
 
   async function call(path, method = 'GET', body) {
     const response = await fetch(path, {
@@ -151,7 +219,7 @@ a{color:var(--accent)}
   }
   function setBusy(value) {
     busy = value
-    for (const id of ['save', 'setup', 'check', 'disconnect', 'shutdown']) $(id).disabled = value
+    for (const id of ['save', 'setup', 'check', 'disconnect', 'shutdown', ...AGENT_BUTTONS]) $(id).disabled = value
     if (!value && status) render()
   }
 
@@ -195,8 +263,113 @@ a{color:var(--accent)}
     if (s.error) message(s.error)
     else if ($('message').dataset.source === 'status') message('')
     $('message').dataset.source = s.error ? 'status' : ''
-    for (const id of ['save', 'setup', 'check', 'disconnect', 'shutdown']) $(id).disabled = busy
+    for (const id of ['save', 'setup', 'check', 'disconnect', 'shutdown', ...AGENT_BUTTONS]) $(id).disabled = busy
+    renderAgent(s.agent)
   }
+
+  function kindInfo(a, kind) { return (a && a.kinds && a.kinds[kind]) || { url: '', tools: ['openai', 'mcp', 'off'], enable: '' } }
+  function fillTools(a, kind, selected) {
+    const node = $('agent-tools'); node.replaceChildren()
+    for (const mode of kindInfo(a, kind).tools) { const o = document.createElement('option'); o.value = mode; o.textContent = TOOL_LABELS[mode] || mode; node.append(o) }
+    node.value = kindInfo(a, kind).tools.includes(selected) ? selected : kindInfo(a, kind).tools[0]
+    toolNote()
+  }
+  function toolNote() {
+    const mode = $('agent-tools').value
+    $('agent-tools-note').textContent = mode === 'mcp' ? 'Vespera shows tools as available only after your agent connects to the connector\'s MCP server.'
+      : mode === 'relay' ? 'Use character tools during chat without an MCP server. Proactive actions require MCP.'
+      : mode === 'openai' ? 'All of the character\'s Vespera tools are offered to the agent, subject to the app\'s usual limits.' : 'The agent only chats.'
+  }
+  function gatewayMode() {
+    return $('agent-kind').value === 'openclaw' && $('agent-url').value.trim().startsWith('ssh://')
+  }
+  function syncGateway() {
+    const ssh = gatewayMode()
+    $('agent-enable').hidden = ssh
+    $('agent-ssh').hidden = !ssh
+    for (const id of ['agent-key', 'agent-vision', 'agent-sessions', 'agent-model']) {
+      $(id).disabled = ssh
+      $(id).closest('label').hidden = ssh
+    }
+    $('agent-clear-key').hidden = ssh
+    if (ssh && $('agent-model').value && !$('agent-target').value) {
+      const id = $('agent-model').value
+      $('agent-target').replaceChildren(new Option(id, id))
+    }
+    for (const option of $('agent-tools').options) option.disabled = ssh && !['relay', 'off'].includes(option.value)
+    if (ssh) {
+      $('agent-key').value = ''
+      $('agent-vision').checked = false
+      $('agent-sessions').checked = true
+      if ($('agent-tools').value !== 'off') $('agent-tools').value = 'relay'
+      toolNote()
+    }
+  }
+  function renderAgent(a) {
+    if (!a) { $('agent').hidden = true; return }
+    $('agent').hidden = false
+    const settings = a.settings || {}
+    if (!agentFilled) {
+      const kind = settings.kind || 'hermes'
+      $('agent-kind').value = kind
+      $('agent-url').value = settings.url || kindInfo(a, kind).url
+      $('agent-model').value = settings.model ?? kindInfo(a, kind).model ?? ''
+      $('agent-name').value = settings.name || 'My ' + ($('agent-kind').selectedOptions[0] || {}).textContent
+      $('agent-sessions').checked = settings.kind ? !!settings.sessions : kind !== 'custom'
+      $('agent-vision').checked = !!settings.vision
+      fillTools(a, kind, settings.tools)
+      syncGateway()
+      agentFilled = true
+    }
+    $('agent-kind').disabled = !!a.paired
+    $('agent-enable').textContent = kindInfo(a, $('agent-kind').value).enable
+    $('agent-key-note').textContent = a.has_key ? 'A key is saved on this computer. Leave empty to keep it.' : 'The agent\'s own key, such as Hermes API_SERVER_KEY or your OpenClaw Gateway token. It stays on this computer.'
+    $('agent-key').placeholder = a.has_key ? 'Saved on this computer' : 'No key saved'
+    const labels = { connecting: ['Connecting', 'warn'], online: ['Online', 'ok'], working: ['Working', 'ok'], reconnecting: ['Reconnecting', 'warn'], awaiting_claim: ['Waiting for pairing', 'warn'], revoked: ['Unlinked', 'bad'], expired: ['Code expired', 'bad'], ready: ['Not paired', ''], not_configured: ['Not set up', ''] }
+    const [label, tone] = labels[a.state] || [String(a.state || 'Not set up'), '']
+    $('agent-state').textContent = label; $('agent-state').dataset.tone = tone
+    $('agent-pairing').hidden = !(a.pairing && !a.paired)
+    if (a.pairing) {
+      $('agent-code').textContent = a.pairing.code
+      const minutes = Math.max(0, Math.round((a.pairing.expires_at * 1000 - Date.now()) / 60000))
+      $('agent-expiry').textContent = 'Expires in about ' + minutes + ' minute' + (minutes === 1 ? '' : 's') + '. Only your own private characters can be paired.'
+    }
+    $('agent-live').hidden = !a.paired
+    if (a.paired) {
+      $('agent-summary').textContent = (settings.name || 'Your agent') + ' answers for character ' + a.character_id + (a.active ? ' · ' + a.active + ' active repl' + (a.active === 1 ? 'y' : 'ies') : '') + '.'
+      const caps = $('agent-caps'); caps.replaceChildren()
+      for (const [key, text] of Object.entries(CAPS)) { const li = document.createElement('li'); li.textContent = text; li.dataset.on = String(!!(a.capabilities || {})[key]); caps.append(li) }
+      $('agent-activity').hidden = !a.activity; $('agent-activity').textContent = a.activity || ''
+    }
+    const mcp = (settings.tools === 'mcp' || (settings.tools === 'relay' && !gatewayMode())) && Array.isArray(a.mcp_command)
+    $('agent-mcp').hidden = !mcp
+    if (mcp) {
+      const [command, ...args] = a.mcp_command
+      $('agent-mcp-text').textContent = a.mcp_active ? 'Your agent is connected to the Vespera MCP server.' : 'For proactive actions, add this MCP server to your agent and restart it. Your agent settings stay under your control.'
+      $('agent-mcp-config').textContent = settings.kind === 'hermes'
+        ? 'mcp_servers:\n  vespera:\n    command: ' + JSON.stringify(command) + '\n    args: ' + JSON.stringify(args)
+        : JSON.stringify({ mcpServers: { vespera: { command, args } } }, null, 2)
+    }
+    $('agent-pair').hidden = !!a.paired
+    $('agent-pair').textContent = a.pairing ? 'Get a new code' : 'Pair with a character'
+    $('agent-disconnect').hidden = !(a.paired || a.pairing)
+    if (a.error && a.state !== 'reconnecting') { const n = $('agent-check-result'); n.hidden = false; n.dataset.tone = 'bad'; n.textContent = a.error; n.dataset.source = 'status' }
+    else if ($('agent-check-result').dataset.source === 'status') { $('agent-check-result').hidden = true; $('agent-check-result').dataset.source = '' }
+  }
+  function agentBody() {
+    const body = { kind: $('agent-kind').value, url: $('agent-url').value.trim().replace(/\/+$/, ''), model: $('agent-model').value.trim(), name: $('agent-name').value.trim(),
+      tools: $('agent-tools').value, sessions: $('agent-sessions').checked, vision: $('agent-vision').checked }
+    const key = $('agent-key').value.trim()
+    if (key) body.api_key = key
+    return body
+  }
+  async function saveAgent() {
+    if (!$('agent-form').reportValidity()) throw new Error('Check the agent settings.')
+    if (gatewayMode() && (!$('agent-model').value || $('agent-model').value !== $('agent-target').value)) throw Error('Find agents over SSH and choose one first.')
+    await call('/api/agent/configure', 'POST', agentBody())
+    $('agent-key').value = ''
+  }
+  function showAgentResult(text, ok) { const n = $('agent-check-result'); n.hidden = false; n.dataset.tone = ok ? 'ok' : 'bad'; n.dataset.source = ''; n.textContent = text }
 
   async function refresh() {
     try { status = await call('/api/status'); render(); return true }
@@ -204,7 +377,7 @@ a{color:var(--accent)}
   }
   function schedule() {
     clearTimeout(polling)
-    const waiting = status && !status.paired && (status.pairing || localPairing)
+    const waiting = status && ((!status.paired && (status.pairing || localPairing)) || (status.agent && (status.agent.pairing || status.agent.active)))
     polling = setTimeout(async () => { if (!document.hidden) await refresh(); schedule() }, waiting ? 2000 : 6000)
   }
 
@@ -264,6 +437,64 @@ a{color:var(--accent)}
     try { await call('/api/shutdown', 'POST', {}) } catch (e) { message(e.message); setBusy(false); schedule(); return }
     $('app').hidden = true; $('state').textContent = 'Stopped'; $('state').dataset.tone = ''
     message('The connector has stopped. You can close this tab.', 'ok')
+  })
+
+  $('agent-kind').addEventListener('change', () => {
+    const a = status && status.agent, kind = $('agent-kind').value
+    $('agent-target').replaceChildren(new Option('Choose an agent', ''))
+    $('agent-url').value = kindInfo(a, kind).url
+    $('agent-model').value = kindInfo(a, kind).model || ''
+    $('agent-sessions').checked = kind !== 'custom'
+    fillTools(a, kind, kind === 'hermes' ? 'relay' : 'openai')
+    syncGateway()
+    $('agent-enable').textContent = kindInfo(a, kind).enable
+  })
+  $('agent-url').addEventListener('input', () => {
+    if (gatewayMode() || !$('agent-ssh').hidden) {
+      $('agent-target').replaceChildren(new Option('Choose an agent', ''))
+      $('agent-model').value = gatewayMode() ? '' : 'openclaw'
+    }
+    syncGateway()
+  })
+  $('agent-targets').addEventListener('click', () => action(async () => {
+    const gateway = agentBody().url
+    const { targets } = await call('/api/agent/discover', 'POST', { gateway })
+    if (!gatewayMode() || gateway !== agentBody().url) return
+    const node = $('agent-target')
+    node.replaceChildren(new Option('Choose an agent', ''), ...targets.map(id => new Option(id, id)))
+    if (!targets.length) throw Error('No gateway agents found.')
+    node.value = targets.includes($('agent-model').value) ? $('agent-model').value : ''
+    if (targets.length === 1) { node.value = targets[0]; node.dispatchEvent(new Event('change')) }
+  }))
+  $('agent-target').addEventListener('change', () => {
+    $('agent-model').value = $('agent-target').value
+    if ($('agent-target').value) $('agent-name').value = $('agent-target').value
+  })
+  $('agent-tools').addEventListener('change', toolNote)
+  $('agent-form').addEventListener('submit', event => { event.preventDefault(); action(saveAgent, 'Agent settings saved.') })
+  $('agent-clear-key').addEventListener('click', () => action(async () => { await call('/api/agent/configure', 'POST', { api_key: '' }); $('agent-key').value = '' }, 'Agent key removed from this computer.'))
+  $('agent-discover').addEventListener('click', () => action(async () => {
+    const { agents } = await call('/api/agent/discover', 'POST', {})
+    const list = $('agent-found'); list.replaceChildren(); list.hidden = false
+    const words = { ready: 'ready', needs_key: 'running, needs its key', disabled: 'running, OpenAI endpoint off', unreachable: 'not answering' }
+    for (const item of agents) {
+      const li = document.createElement('li')
+      li.textContent = item.label + ': ' + (item.installed ? 'installed' : 'not found on PATH') + ', ' + (words[item.endpoint] || item.endpoint) + ' at ' + item.url + '. ' + item.next_step
+      list.append(li)
+    }
+  }))
+  $('agent-check').addEventListener('click', () => action(async () => {
+    await saveAgent()
+    const result = await call('/api/agent/check', 'POST', {})
+    showAgentResult(result.ok ? 'Agent answered' + (result.models && result.models.length ? ' with ' + result.models.slice(0, 5).join(', ') : '') + '. No reply was generated.' : result.message, result.ok)
+  }))
+  $('agent-pair').addEventListener('click', () => action(async () => { await saveAgent(); await call('/api/agent/pair', 'POST', {}) }))
+  $('agent-disconnect').addEventListener('click', () => {
+    if (!confirm('Stop this agent answering for the character? Unlink it in Vespera to revoke its access there too.')) return
+    action(async () => { await call('/api/agent/disconnect', 'POST', {}) }, 'Agent disconnected on this computer.')
+  })
+  $('agent-copy-mcp').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('agent-mcp-config').textContent); message('MCP setup copied.', 'ok') } catch { message('Select the MCP setup above and copy it.') }
   })
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden && token) refresh() })

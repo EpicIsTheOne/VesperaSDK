@@ -29,9 +29,15 @@ Text/model results are bounded to 500 KB; image results to 16 MB.
 `DELETE api/provider-bridges/device/session` with the connector bearer revokes its own access.
 The token cannot read account chats, manage subscription accounts, or call the Developer API.
 
+## Bring your own agent
+
+The agent relay uses `api/byoa/` with its own pairing code and a character-scoped token. See [bring your own agent](byoa-agents.md).
+
 ## Local UI API
 
 The executable opens a random loopback port. CLI commands and UI use that process, not separate credentials.
 All `/api/*` endpoints require the random local bearer. `GET /api/status` exposes only nonsecret status.
 `POST /api/configure`, `/api/setup`, `/api/check`, `/api/disconnect`, and `/api/shutdown` perform explicit operations.
 The local UI bearer is not the Vespera connector bearer or the CLIProxy key.
+Agent operations are `GET /api/agent/status`, `GET /api/agent/tools`, and `POST /api/agent/configure`, `/discover`, `/check`,
+`/pair`, `/disconnect`, `/mcp` and `/tool` (the last three are used by the stdio MCP bridge).

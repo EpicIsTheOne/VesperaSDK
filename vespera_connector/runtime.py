@@ -13,6 +13,7 @@ import httpx
 
 from .config import private_write, MemoryVault
 from .relay import dispatch, relay_once
+from .agent import AgentRuntime, discover, to_mcp_tools
 
 
 class Runtime:
@@ -133,6 +134,7 @@ def serve(store):
         import fcntl
         fcntl.flock(lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
     runtime, token = Runtime(store), secrets.token_urlsafe(32)
+    agent = AgentRuntime(store, runtime.stop)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -167,9 +169,25 @@ def serve(store):
             elif self.authorized():
                 if self.path == '/api/status':
                     try:
-                        self.send(200, runtime.status())
+                        self.send(200, {**runtime.status(), 'agent': agent.status()})
                     except Exception:
                         self.send(503, {'error': 'Unlock secure credential storage before opening settings.'})
+                elif self.path == '/api/agent/status':
+                    try:
+                        self.send(200, agent.status())
+                    except Exception:
+                        self.send(503, {'error': 'Unlock secure credential storage before opening settings.'})
+                elif self.path == '/api/agent/tools':
+                    # Used by the local MCP bridge, so it also proves the agent is wired to Vespera tools.
+                    try:
+                        if not agent.paired():
+                            raise ValueError('This agent is not paired with a Vespera character.')
+                        agent.mcp_seen = time.time()
+                        self.send(200, {'tools': to_mcp_tools(agent.list_tools())})
+                    except ValueError as exc:
+                        self.send(400, {'error': str(exc)})
+                    except Exception:
+                        self.send(502, {'error': 'Vespera tools are unavailable right now.'})
                 else:
                     self.send(404, {'error': 'Not found.'})
 
@@ -178,7 +196,7 @@ def serve(store):
                 return
             try:
                 length = int(self.headers.get('Content-Length', '0'))
-                if length < 0 or length > 16384:
+                if length < 0 or length > (1_000_000 if self.path == '/api/agent/tool' else 16384):
                     raise ValueError('Request too large.')
                 body = json.loads(self.rfile.read(length) or b'{}')
                 if not isinstance(body, dict):
@@ -195,8 +213,37 @@ def serve(store):
                     with httpx.Client(timeout=15, trust_env=False, follow_redirects=False) as client:
                         found = dispatch(client, store.data['local_url'], store.credential('proxy-key'), {'operation': 'models'})
                     value = {'ok': True, 'models': [item['id'] for item in found.get('data', []) if isinstance(item.get('id'), str)], 'state': 'proxy_ready'}
+                elif self.path == '/api/agent/configure':
+                    value = agent.configure(body)
+                elif self.path == '/api/agent/discover':
+                    if body.get('gateway'):
+                        from .gateway import agents
+                        value = {'targets': agents(body['gateway'])}
+                    else:
+                        value = {'agents': discover()}
+                elif self.path == '/api/agent/check':
+                    value = agent.check()
+                elif self.path == '/api/agent/pair':
+                    value = agent.pair()
+                elif self.path == '/api/agent/disconnect':
+                    agent.disconnect(); value = {'ok': True}
+                elif self.path == '/api/agent/mcp':
+                    agent.mcp_seen = time.time(); value = {'ok': True}
+                elif self.path == '/api/agent/tool':
+                    if not agent.paired():
+                        raise ValueError('This agent is not paired with a Vespera character.')
+                    if not isinstance(body.get('name'), str) or not isinstance(body.get('arguments', {}), dict):
+                        raise ValueError('Invalid tool call.')
+                    agent.mcp_seen = time.time()
+                    value = agent.call_tool(body['name'], body.get('arguments', {}), None, agent.mcp_session())
                 elif self.path == '/api/shutdown':
-                    runtime.stop.set(); value = {'ok': True}
+                    # A daemon handler can be torn down as soon as the server loop exits.
+                    try:
+                        self.send(200, {'ok': True})
+                        self.wfile.flush()
+                    finally:
+                        runtime.stop.set()
+                    return
                 elif self.path == '/api/autostart':
                     from .cli import autostart
                     if isinstance(store.vault, MemoryVault):
@@ -222,6 +269,7 @@ def serve(store):
     private_write(store.directory / 'runtime.json', {'port': server.server_port, 'token': token})
     worker = threading.Thread(target=runtime.worker, daemon=True)
     worker.start()
+    threading.Thread(target=agent.worker, daemon=True).start()
     try:
         while not runtime.stop.is_set():
             server.handle_request()
@@ -229,6 +277,7 @@ def serve(store):
         runtime.stop.set()
     finally:
         runtime.stop.set()
+        agent.close()
         server.server_close()
         (store.directory / 'runtime.json').unlink(missing_ok=True)
         lockfile.close()

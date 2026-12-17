@@ -2,12 +2,35 @@
 
 Open-source connector and Developer API documentation for [Vespera](https://vespera.ephixd.com/).
 
-**Preview:** the new pairing flow requires the matching Vespera server update. Publishing this source
-does not mean the connector endpoints have been deployed to Stable or Beta.
+## Bring your own agent to Beta
+
+Ask your agent to read [Vespera Beta's setup guide](https://vespera.ephixd.com/beta/skill.md)
+and connect itself. Use the [Beta connector downloads](https://github.com/EpicIsTheOne/VesperaSDK/releases/tag/v0.2.0-beta.1).
+The agent returns a private approval link. Check the code, choose a private character and confirm.
+For manual setup, run the command for your system from the download directory.
+
+```sh
+# Linux
+sh install-vespera.sh --vespera https://vespera.ephixd.com/beta/
+```
+
+```powershell
+# Windows, after extracting the archive to a permanent folder
+.\vespera-connector.exe agent --vespera https://vespera.ephixd.com/beta/
+```
+
+BYOA requires the Beta site. The default site remains Stable for existing CLIProxy users.
 
 The connector connects an **existing CLIProxy installation** to your Vespera account.
 It does not install CLIProxy, sign into subscription providers, or require its management key.
 Windows and Linux use the same engine, preferences, CLI, and local browser UI.
+
+## Linux agent setup
+
+Run `sh install-vespera.sh --vespera https://vespera.ephixd.com/beta/` for Hermes, OpenClaw or a custom agent. Add `--ui` for graphical setup.
+See [Linux quick start](docs/byoa-agents.md#linux-quick-start) for named profiles, encrypted
+headless storage and automatic startup. The installer is built with `python linux_installer.py`
+after collecting the matching `dist/linux` and `dist/linux-arm64` builds and source manifests.
 
 ## Connect
 
@@ -56,9 +79,22 @@ Enabling it is optional; a fresh sign-in is needed to verify it on your system.
 Select Beta explicitly with `setup --vespera https://vespera.ephixd.com/beta/`.
 Pairing and relay traffic stay on the selected site's channel.
 
+## Bring your own agent
+
+The same connector can let your own Hermes Agent, OpenClaw or custom OpenAI-compatible agent answer as one of
+your private Vespera characters, with the character's tools:
+
+```console
+vespera-connector agent
+```
+
+It finds local agents, stores the agent's own key locally, checks the endpoint without generating, and prints an
+8-character code to enter on your character in Vespera. Headless: `vespera-connector agent --kind hermes --key-env HERMES_KEY --yes`.
+For OpenClaw gateways with HTTP disabled, enter `ssh://my-gateway` using your own trusted alias and choose **Find agents over SSH**. Hermes supports in-chat tools without an MCP setup. The connector never changes the agent's own settings or permissions. See [bring your own agent](docs/byoa-agents.md).
+
 ## Headless Linux and credential storage
 
-Persistent credentials use Windows Credential Manager or Linux Secret Service/KWallet.
+Persistent credentials use Windows Credential Manager, Linux Secret Service/KWallet or encrypted systemd user credentials for Linux agent profiles.
 On Linux, install and unlock a supported keyring and run in that user's D-Bus session.
 The connector refuses plaintext keyring backends.
 
@@ -90,7 +126,7 @@ A hash detects changed bytes; it is not a digital signature or proof that a bina
 `SOURCE.json` records the executable hash and hashes of the runtime/build inputs. The candidate check refuses
 stale source or changed executable bytes before exercising the packaged UI and credential paths.
 
-See [security and data flow](SECURITY.md), [protocol](docs/connector-protocol.md), and [Developer API](docs/developer-api.md).
+See [security and data flow](SECURITY.md), [protocol](docs/connector-protocol.md), [bring your own agent](docs/byoa-agents.md), and [Developer API](docs/developer-api.md).
 Dependency licenses are summarized in [third-party components](THIRD_PARTY.md).
 
 ## Source map
@@ -98,6 +134,8 @@ Dependency licenses are summarized in [third-party components](THIRD_PARTY.md).
 * `vespera_connector/config.py`: URL validation, preferences, OS credentials, session vault.
 * `vespera_connector/relay.py`: bounded models, completion, and image requests.
 * `vespera_connector/runtime.py`: one background process, device pairing, authenticated loopback UI server.
+* `vespera_connector/agent.py`: bring-your-own-agent discovery, pairing, streaming relay, tool calls, cancellation.
+* `vespera_connector/mcp.py`: stdio MCP server that forwards character tools to the running connector.
 * `vespera_connector/cli.py`: CLI, browser launch, process control, optional sign-in startup.
 * `vespera_connector/ui.html`: self-contained graphical settings, with no external scripts.
 
